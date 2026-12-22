@@ -10,3 +10,9 @@ class ArticleAdmin(admin.ModelAdmin):
     list_display = ("title", "category", "author", "is_published")
     list_filter = ("is_published", "category")
     search_fields = ("title", "body")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(deleted_at=None)

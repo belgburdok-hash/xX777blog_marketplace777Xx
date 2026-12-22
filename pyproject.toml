@@ -3,8 +3,41 @@ name = "xx777blog-marketplace777xx"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "celery>=5.7.0",
     "django>=6.1.4",
     "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
+    "gunicorn>=27.0.1",
+    "numpy>=2.5.5",
+    "pgvector>=0.5.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
+    "python-json-logger>=4.2.0",
+    "requests>=2.34.2",
+    "whitenoise>=6.12.0",
 ]
+
+[dependency-groups]
+dev = [
+    "bandit>=1.9.4",
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-django>=4.14.0",
+    "radon>=6.0.1",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE="config.settings"
+pythonpath=["src"]
+python_files=["tests.py","test_*.py"]
+[tool.ruff]
+extend-exclude=["migrations","staticfiles"]
+[tool.mypy]
+plugins=["pydantic.mypy"]
+ignore_missing_imports=true
+exclude="migrations"
