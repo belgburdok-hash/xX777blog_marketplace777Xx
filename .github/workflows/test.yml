@@ -1,0 +1,40 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --python 3.14
+      - name: Generate credentials for this run
+        run: |
+          for name in POSTGRES_PASSWORD SECRET_KEY; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name blog-db -p "127.0.0.1:$POSTGRES_PORT:5432" \
+            -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD \
+            pgvector/pgvector:pg17
+          for i in {1..30}; do
+            if docker exec blog-db pg_isready -h 127.0.0.1 -U "$POSTGRES_USER"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - run: uv run python src/manage.py makemigrations --check
+      - run: make check
+      - if: always()
+        run: docker rm -f blog-db
