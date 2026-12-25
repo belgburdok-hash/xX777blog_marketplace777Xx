@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.db.models import QuerySet
+from django.http import HttpRequest
 
 from .models import Article, Category
 
@@ -11,8 +13,10 @@ class ArticleAdmin(admin.ModelAdmin):
     list_filter = ("is_published", "category")
     search_fields = ("title", "body")
 
-    def has_delete_permission(self, request, obj=None):
+    def has_delete_permission(
+        self, request: HttpRequest, obj: Article | None = None
+    ) -> bool:
         return False
 
-    def get_queryset(self, request):
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Article]:
         return super().get_queryset(request).filter(deleted_at=None)

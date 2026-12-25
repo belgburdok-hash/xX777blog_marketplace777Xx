@@ -1,13 +1,23 @@
+exclude: '^src/blog/migrations/'
 repos:
   - repo: local
     hooks:
       - id: ruff
         name: Ruff
-        entry: python -m uv run ruff check
-        language: system
+        entry: uv run --frozen ruff check
+        language: python
+        additional_dependencies: ["uv==0.14.0"]
         types: [python]
       - id: format
         name: Formatting
-        entry: python -m uv run ruff format --check
-        language: system
+        entry: uv run --frozen ruff format --check
+        language: python
+        additional_dependencies: ["uv==0.14.0"]
         types: [python]
+      - id: mypy
+        name: Mypy
+        entry: uv run --frozen mypy src
+        language: python
+        additional_dependencies: ["uv==0.14.0"]
+        types: [python]
+        pass_filenames: false

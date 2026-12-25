@@ -33,7 +33,7 @@ docker compose exec web python manage.py createsuperuser
 - [Swagger](http://127.0.0.1:8000/api/docs/) и [OpenAPI](http://127.0.0.1:8000/api/schema/)
 - [Админка](http://127.0.0.1:8000/admin/) использует отдельную сессию
 - [Mailpit](http://127.0.0.1:8025/) перехватывает локальные письма
-- [Процесс](http://127.0.0.1:8000/api/health/) и [доступ к БД](http://127.0.0.1:8000/api/ready/)
+- [Готовность и доступ к БД](http://127.0.0.1:8000/api/ready/)
 
 ## Сценарий проверки
 
@@ -97,10 +97,25 @@ docker compose exec web python manage.py createsuperuser
 py -m uv sync --frozen
 py -m uv run pytest -q
 py -m uv run python src/manage.py makemigrations --check
-py -m uv run ruff check src
-py -m uv run ruff format --check src
+py -m uv run ruff check src test
+py -m uv run ruff format --check src test
 py -m uv run mypy src
 py -m uv run pre-commit install
 ```
 
 В Linux с make и uv выполни make check. GitHub Actions запускает проверки при push и PR.
+
+## Как проследить запрос
+
+Например, автор меняет заголовок через `PATCH /api/articles/7/`.
+
+1. В `src/blog/middleware/jwt.py` проверяется cookie. Публичные статьи можно читать как гость. Для изменения нужна действующая учётная запись и CSRF-токен.
+2. В `src/blog/views/articles.py` обработчик находит статью среди записей автора. Сериализатор в `serializers/articles.py` проверяет присланные поля.
+3. В `services/articles.py` метод `ArticleService.update` открывает транзакцию. Через `repositories/articles.py` он заново читает строку с блокировкой и меняет только переданные поля.
+4. После фиксации изменений можно отправлять фоновые задачи. В `tasks.py` находятся задачи Celery, в `services/ai.py` — работа с индексом и ответами по статьям.
+
+Проверки HTTP лежат в `test/api/`, отдельные проверки логики — в `test/unit/`. Для проверки готовности приложения и подключения к БД используй `GET /api/ready/`.
+
+### Обновление существующей базы
+
+Первые две миграции получили понятные имена. Django узнаёт старые имена через `replaces`. При запуске web выполняется `migrate`, поэтому пересоздавать том PostgreSQL не нужно.

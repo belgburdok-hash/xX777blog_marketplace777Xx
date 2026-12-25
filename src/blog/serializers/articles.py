@@ -1,6 +1,9 @@
+from django.core.files.uploadedfile import UploadedFile
 from rest_framework import serializers
 
-from .models import Article, Category
+from blog.enums import MAX_COVER_BYTES, ImageFormat, Relation
+from blog.models import Article, Category
+from blog.services.articles import ArticleService, CategoryService
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -12,11 +15,15 @@ class CategorySerializer(serializers.ModelSerializer):
 class ArticleSerializer(serializers.ModelSerializer):
     preview = serializers.SerializerMethodField()
 
-    def get_preview(self, obj) -> str:
+    def get_preview(self, obj: Article) -> str:
         return obj.body[:180]
 
-    category_name = serializers.CharField(source="category.name", read_only=True)
-    author_name = serializers.CharField(source="author.username", read_only=True)
+    category_name = serializers.CharField(
+        source=f"{Relation.CATEGORY}.name", read_only=True
+    )
+    author_name = serializers.CharField(
+        source=f"{Relation.AUTHOR}.username", read_only=True
+    )
 
     class Meta:
         model = Article
@@ -39,40 +46,26 @@ class ArticleDetailSerializer(ArticleSerializer):
     previous_id = serializers.SerializerMethodField()
     next_id = serializers.SerializerMethodField()
 
-    def get_previous_id(self, obj) -> int | None:
-        from .repositories import adjacent
+    def get_previous_id(self, obj: Article) -> int | None:
+        return ArticleService().neighbor(obj, newer=True)
 
-        return adjacent(obj, newer=True)
-
-    def get_next_id(self, obj) -> int | None:
-        from .repositories import adjacent
-
-        return adjacent(obj, newer=False)
+    def get_next_id(self, obj: Article) -> int | None:
+        return ArticleService().neighbor(obj, newer=False)
 
     category_id = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(), source="category"
+        queryset=CategoryService().list(), source=Relation.CATEGORY.value
     )
     image = serializers.ImageField(required=True)
 
-    def validate_image(self, value):
-        if value.size > 5 * 1024 * 1024 or value.image.format not in (
-            "JPEG",
-            "PNG",
-            "WEBP",
+    def validate_image(self, value: UploadedFile) -> UploadedFile:
+        image = getattr(value, "image", None)
+        if (
+            value.size is None
+            or value.size > MAX_COVER_BYTES
+            or getattr(image, "format", None) not in ImageFormat
         ):
             raise serializers.ValidationError("Нужен JPEG, PNG или WebP до 5 МБ")
         return value
 
     class Meta(ArticleSerializer.Meta):
         fields = ArticleSerializer.Meta.fields + ("body", "previous_id", "next_id")
-
-
-class Query(serializers.Serializer):
-    category_id = serializers.IntegerField(
-        required=False, min_value=1, max_value=2**63 - 1
-    )
-    search = serializers.CharField(required=False, allow_blank=True, max_length=256)
-
-
-class Question(serializers.Serializer):
-    question = serializers.CharField(max_length=1000)

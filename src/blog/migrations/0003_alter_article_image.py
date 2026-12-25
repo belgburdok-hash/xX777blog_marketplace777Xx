@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('blog', '0002_covers'),
+        ('blog', '0002_add_cover_archive_and_vector_chunks'),
     ]
 
     operations = [

@@ -7,8 +7,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from PIL import Image
 
-from . import services
-from .models import Article, Category, Chunk
+from blog.models import Article, Category, Chunk
+from blog.services.ai import AssistantService
+from blog.services.articles import ArticleService
 
 pytestmark = pytest.mark.django_db
 
@@ -85,10 +86,12 @@ def test_rag(client):
         is_published=True,
     )
     with patch(
-        "blog.services.ollama",
+        "blog.services.ai.AssistantService.ollama",
         return_value={"embeddings": [[1.0, 0.0]], "response": "95 кг"},
     ):
-        services.index_article(post.pk, post.updated_at.isoformat(), post.body)
+        AssistantService().index_article(
+            post.pk, post.updated_at.isoformat(), post.body
+        )
         result = client.post("/api/ask/", {"question": "Сколько?"})
         assert result.json()["sources"][0]["id"] == post.pk
         post.save()
@@ -105,15 +108,78 @@ def test_mail(django_capture_on_commit_callbacks, client, mailoutbox):
             {"username": "john", "email": "a@example.org", "password": "Gym+8748931!"},
         )
     task.assert_called_once_with(res.json()["id"])
-    from .tasks import mail_user
+    from blog.tasks import mail_user
 
     mail_user(res.json()["id"])
     assert mailoutbox[0].to == ["a@example.org"]
 
 
-def test_bad_token(client):
-    client.cookies["access"] = "bad"
+@pytest.mark.parametrize("token", ["", "bad", "expired"])
+def test_bad_token(client, token, settings):
+    import jwt
+
+    if token == "expired":
+        token = jwt.encode(
+            {"exp": 1, "sub": "1", "session": "expired"},
+            settings.SECRET_KEY,
+            algorithm="HS256",
+        )
+    client.cookies["access"] = token
     assert client.get("/api/articles/mine/").status_code == 401
+    assert client.get("/api/articles/").status_code == 200
+    assert client.post("/api/articles/").status_code == 401
+
+
+@pytest.mark.parametrize("value", ["x", 0, -1, 2**63])
+def test_category_id(client, value):
+    assert client.get("/api/articles/", {"category_id": value}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "fmt,status", [("JPEG", 201), ("PNG", 201), ("WEBP", 201), ("GIF", 400)]
+)
+def test_formats(logged, fmt, status):
+    buf = BytesIO()
+    Image.new("RGB", (4, 4)).save(buf, format=fmt)
+    cat = Category.objects.create(name="Спорт")
+    result = logged.post(
+        "/api/articles/",
+        {
+            "category_id": cat.pk,
+            "body": "A",
+            "title": "B",
+            "image": SimpleUploadedFile(
+                "cover." + fmt.lower(), buf.getvalue(), "image/" + fmt.lower()
+            ),
+        },
+    )
+    assert result.status_code == status, result.content
+
+
+def test_readiness(client):
+    from django.db import DatabaseError
+
+    assert client.get("/api/ready/").status_code == 200
+    with patch("blog.repositories.system.connection.cursor", side_effect=DatabaseError):
+        assert client.get("/api/ready/").status_code == 503
+    assert client.get("/api/health/").status_code == 404
+
+
+def test_rollback(django_capture_on_commit_callbacks):
+    from django.db import transaction
+
+    from blog.services.auth import AuthService
+
+    with (
+        patch("blog.tasks.mail_user.delay") as task,
+        django_capture_on_commit_callbacks(execute=True),
+        pytest.raises(RuntimeError),
+        transaction.atomic(),
+    ):
+        AuthService().register("rollback", "n@example.org", "P4ss-rw11")
+        raise RuntimeError
+    task.assert_not_called()
+    assert not get_user_model().objects.filter(username="rollback").exists()
 
 
 def test_password_reset(logged):
@@ -136,9 +202,9 @@ def test_stale_job(client):
         is_published=True,
     )
     old = post.updated_at.isoformat()
-    services.archive(post)
-    with patch("blog.services.embed") as embed:
-        services.index_article(post.pk, old, post.body)
+    ArticleService().archive(post.pk, post.author_id)
+    with patch("blog.services.ai.AssistantService.embed") as embed:
+        AssistantService().index_article(post.pk, old, post.body)
         embed.assert_not_called()
     assert client.post("/api/ask/", {"question": "Что?"}).json()["sources"] == []
 
@@ -169,5 +235,5 @@ def test_limit_and_neighbors(client):
 def test_ai_unavailable(client):
     from requests import ConnectionError
 
-    with patch("blog.services.answer", side_effect=ConnectionError):
+    with patch("blog.services.ai.AssistantService.answer", side_effect=ConnectionError):
         assert client.post("/api/ask/", {"question": "Что?"}).status_code == 503

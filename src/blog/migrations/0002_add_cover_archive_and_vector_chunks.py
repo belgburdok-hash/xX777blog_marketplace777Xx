@@ -8,8 +8,10 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    replaces = [("blog", "0002_covers")]
+
     dependencies = [
-        ('blog', '0001_initial'),
+        ('blog', '0001_create_category_and_article'),
     ]
 
     operations = [

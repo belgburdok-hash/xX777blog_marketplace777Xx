@@ -1,7 +1,8 @@
 import logging
 from smtplib import SMTPException
+from typing import Any
 
-from celery import shared_task
+from celery import Task, shared_task
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
@@ -12,13 +13,14 @@ from django.dispatch import receiver
 from requests import RequestException
 
 from .models import Article
-from .services import index_article
+from .repositories.articles import ChunkRepository
+from .services.ai import AssistantService
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(autoretry_for=(SMTPException, OSError), retry_backoff=True, max_retries=5)
-def mail_user(pk, reset=False):
+def mail_user(pk: int, reset: bool = False) -> None:
     user = get_user_model().objects.get(pk=pk)
     subject = "Регистрация в блоге"
     message = f"Добро пожаловать, {user.username}! Вы успешно зарегистрировались."
@@ -35,19 +37,21 @@ def mail_user(pk, reset=False):
     retry_backoff_max=120,
     max_retries=10,
 )
-def vectorize(pk, version, text):
-    index_article(pk, version, text)
+def vectorize(pk: int, version: str, text: str) -> None:
+    AssistantService().index_article(pk, version, text)
 
 
-def enqueue(task, *args):
+def enqueue(task: Task, *args: object) -> None:
     transaction.on_commit(lambda: task.delay(*args), robust=True)
 
 
 @receiver(post_save, sender=Article)
-def schedule(sender, instance, raw, **kwargs):
+def schedule(
+    sender: type[Article], instance: Article, raw: bool, **kwargs: Any
+) -> None:
     if raw:
         return
-    instance.chunks.all().delete()
+    ChunkRepository().clear(instance.pk)
     if not instance.deleted_at:
         enqueue(
             vectorize,

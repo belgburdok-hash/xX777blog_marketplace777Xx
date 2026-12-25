@@ -1,15 +1,17 @@
+from typing import Any
+
 from django.core.management.base import BaseCommand
 
-from blog.models import Article
+from blog.repositories.articles import ArticleRepository
 from blog.tasks import vectorize
 
 
 class Command(BaseCommand):
     help = "Rebuild embeddings via RabbitMQ"
 
-    def handle(self, *args, **kwargs):
+    def handle(self, *args: Any, **kwargs: Any) -> None:
         count = 0
-        for article in Article.objects.filter(deleted_at=None).iterator():
+        for article in ArticleRepository().active().iterator():
             vectorize.delay(
                 article.pk,
                 article.updated_at.isoformat(),

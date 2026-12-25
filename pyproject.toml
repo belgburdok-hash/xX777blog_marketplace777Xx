@@ -23,12 +23,14 @@ dependencies = [
 [dependency-groups]
 dev = [
     "bandit>=1.9.4",
+    "django-stubs>=6.1.4",
     "mypy>=2.5.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
     "radon>=6.0.1",
     "ruff>=0.17.8",
+    "types-requests>=2.33.0.20261030",
 ]
 
 [tool.pytest.ini_options]
@@ -38,6 +40,15 @@ python_files=["tests.py","test_*.py"]
 [tool.ruff]
 extend-exclude=["migrations","staticfiles"]
 [tool.mypy]
-plugins=["pydantic.mypy"]
+mypy_path="src"
+plugins=["pydantic.mypy","mypy_django_plugin.main"]
+disallow_untyped_defs=true
+check_untyped_defs=true
 ignore_missing_imports=true
 exclude="migrations"
+
+[tool.django-stubs]
+django_settings_module="config.settings"
+
+[tool.ruff.lint]
+extend-select=["I"]

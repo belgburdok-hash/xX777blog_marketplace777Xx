@@ -11,7 +11,7 @@ class Category(models.Model):
     class Meta:
         ordering: ClassVar[list[str]] = ["name"]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
 
@@ -29,7 +29,7 @@ class Article(models.Model):
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at", "-id"]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.title
 
 
